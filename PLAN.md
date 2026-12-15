@@ -188,3 +188,9 @@ Each loop iteration appends one line: date, what landed, what's next.
   reduce it to a let-go repro and file it upstream
   with phosphene as the reproducer, and take its `post.lg` and `milk.lg`
   kernel changes.
+- 2026-12-15 — each engine's `effect` map holds `#'init` and `#'draw`, not
+  the fns: a map built at load kept the bytecode fns, since `lg compile`
+  installs the native ones after the namespace loads (nooga/let-go#1183).
+  Natively at 160×48 cells, best of five on a heavily loaded machine:
+  plasma 77 → 19.5 ms/frame, milk 109 → 24, superscope unchanged; frames
+  identical. Next: the WASM spike on current main.
