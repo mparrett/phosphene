@@ -37,15 +37,18 @@
   (fb/blend! f x (inc y) cr cg cb 0.3) (fb/blend! f x (dec y) cr cg cb 0.3))
 
 (defn init [{:keys [w h]}]
-  {:mu (double-array (* (inc milk/GX) (inc milk/GY)))
-   :mv (double-array (* (inc milk/GX) (inc milk/GY)))
-   :tr (double-array (* w h)) :tg (double-array (* w h)) :tb (double-array (* w h))
-   :preset nil :vars nil :last-i nil})
+  (let [[mx dx] (milk/mesh-axis w milk/GX) [my dy] (milk/mesh-axis h milk/GY)]
+    {:mx mx :my my :dx dx :dy dy
+     :mu (double-array (* (inc milk/GX) (inc milk/GY)))
+     :mv (double-array (* (inc milk/GX) (inc milk/GY)))
+     :tr (double-array (* w h)) :tg (double-array (* w h)) :tb (double-array (* w h))
+     :preset nil :vars nil :last-i nil}))
 
 (defn- trails! [st {:keys [w h r g b] :as f} p t]
   (if (or (:zoom p) (:rot p) (:dx p) (:dy p))
     (do (milk/build-mesh! st f p p t)
-        (milk/warp! r g b (:tr st) (:tg st) (:tb st) (:mu st) (:mv st) w h milk/GX milk/GY (:decay p 0.85))
+        (milk/warp! r g b (:tr st) (:tg st) (:tb st) (:mu st) (:mv st) w h milk/GX milk/GY (:decay p 0.85)
+                    (:mx st) (:my st) (:dx st) (:dy st))
         (milk/copy! (:tr st) r) (milk/copy! (:tg st) g) (milk/copy! (:tb st) b))
     (fb/fade! r g b (:decay p 0.85))))
 

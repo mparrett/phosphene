@@ -12,42 +12,45 @@
 
 ;; ── Kernels ─────────────────────────────────────────────────────────────
 
+;; Convert the source coordinates once per pixel. Typed arguments keep
+;; the four neighbours and the channel arithmetic unboxed in native builds.
+(defn- sample! [^doubles sr ^doubles sg ^doubles sb ^doubles dr ^doubles dg ^doubles db
+                w o ^double decay ^double u ^double v ^long x0 ^long y0]
+  (let [ax  (- u x0) ay (- v y0)
+        i00 (+ x0 (* y0 w)) i10 (inc i00) i01 (+ i00 w) i11 (inc i01)
+        w00 (* decay (- 1.0 ax) (- 1.0 ay)) w10 (* decay ax (- 1.0 ay))
+        w01 (* decay (- 1.0 ax) ay)         w11 (* decay ax ay)]
+    (aset dr o (+ (* w00 (aget sr i00)) (* w10 (aget sr i10)) (* w01 (aget sr i01)) (* w11 (aget sr i11))))
+    (aset dg o (+ (* w00 (aget sg i00)) (* w10 (aget sg i10)) (* w01 (aget sg i01)) (* w11 (aget sg i11))))
+    (aset db o (+ (* w00 (aget sb i00)) (* w10 (aget sb i10)) (* w01 (aget sb i01)) (* w11 (aget sb i11))))))
+
+(defn- clip [^double x ^double hi]
+  (if (< x 0.0) 0.0 (if (> x hi) hi x)))
+
 (defn warp!
   "Resamples src into dst through the mesh. mu/mv hold, per mesh vertex, the
   source pixel coordinate; pixels interpolate their vertex cell, then sample
   src bilinearly (that bilinear tap is where MilkDrop's softness comes from)."
   [^doubles sr ^doubles sg ^doubles sb ^doubles dr ^doubles dg ^doubles db
-   ^doubles mu ^doubles mv w h gx gy ^double decay]
+   ^doubles mu ^doubles mv w h gx gy ^double decay ^longs mx ^longs my ^doubles dx ^doubles dy]
   (let [gw (inc gx)
-        fxs (/ (double gx) w) fys (/ (double gy) h)
         umax (- w 1.001) vmax (- h 1.001)]
     (loop [y 0]
       (if (< y h)
-        (let [gyf (* (+ y 0.5) fys)
-              j   (min (dec gy) (int gyf))
-              ty  (- gyf j)
+        (let [j (aget my y) ty (aget dy y)
               row (* y w)]
           (loop [x 0]
             (if (< x w)
-              (let [gxf (* (+ x 0.5) fxs)
-                    i   (min (dec gx) (int gxf))
-                    tx  (- gxf i)
+              (let [i (aget mx x) tx (aget dx x)
                     k00 (+ i (* j gw)) k10 (inc k00) k01 (+ k00 gw) k11 (inc k01)
                     ua  (+ (aget mu k00) (* tx (- (aget mu k10) (aget mu k00))))
                     ub  (+ (aget mu k01) (* tx (- (aget mu k11) (aget mu k01))))
                     va  (+ (aget mv k00) (* tx (- (aget mv k10) (aget mv k00))))
                     vb  (+ (aget mv k01) (* tx (- (aget mv k11) (aget mv k01))))
-                    u   (max 0.0 (min umax (+ ua (* ty (- ub ua)))))
-                    v   (max 0.0 (min vmax (+ va (* ty (- vb va)))))
-                    x0  (int u) y0 (int v)
-                    ax  (- u x0) ay (- v y0)
-                    i00 (+ x0 (* y0 w)) i10 (inc i00) i01 (+ i00 w) i11 (inc i01)
-                    w00 (* decay (- 1.0 ax) (- 1.0 ay)) w10 (* decay ax (- 1.0 ay))
-                    w01 (* decay (- 1.0 ax) ay)         w11 (* decay ax ay)
-                    o   (+ row x)]
-                (aset dr o (+ (* w00 (aget sr i00)) (* w10 (aget sr i10)) (* w01 (aget sr i01)) (* w11 (aget sr i11))))
-                (aset dg o (+ (* w00 (aget sg i00)) (* w10 (aget sg i10)) (* w01 (aget sg i01)) (* w11 (aget sg i11))))
-                (aset db o (+ (* w00 (aget sb i00)) (* w10 (aget sb i10)) (* w01 (aget sb i01)) (* w11 (aget sb i11))))
+                    u   (clip (+ ua (* ty (- ub ua))) umax)
+                    v   (clip (+ va (* ty (- vb va))) vmax)
+                    x0  (int u) y0 (int v)]
+                (sample! sr sg sb dr dg db w (+ row x) decay u v x0 y0)
                 (recur (inc x)))
               nil))
           (recur (inc y)))
@@ -151,10 +154,21 @@
           (aset mu k (+ (/ w 2.0) (* sx half-h)))
           (aset mv k (+ half-h (* sy half-h))))))))
 
+;; Mesh cell and fractional offset depend only on the framebuffer size.
+(defn mesh-axis [size cells]
+  (let [scale (/ (double cells) size) idx (int-array size) frac (double-array size)]
+    (dotimes [i size]
+      (let [v (* (+ i 0.5) scale) j (min (dec cells) (int v))]
+        (aset idx i j)
+        (aset frac i (- v j))))
+    [idx frac]))
+
 (defn init [{:keys [w h]}]
-  {:tr (double-array (* w h)) :tg (double-array (* w h)) :tb (double-array (* w h))
-   :mu (double-array (* (inc GX) (inc GY))) :mv (double-array (* (inc GX) (inc GY)))
-   :preset nil})
+  (let [[mx dx] (mesh-axis w GX) [my dy] (mesh-axis h GY)]
+    {:mx mx :my my :dx dx :dy dy
+     :tr (double-array (* w h)) :tg (double-array (* w h)) :tb (double-array (* w h))
+     :mu (double-array (* (inc GX) (inc GY))) :mv (double-array (* (inc GX) (inc GY)))
+     :preset nil}))
 
 (defn draw [st {:keys [w h r g b] :as f} {:keys [t beats wave beat-env vol] :as a}]
   (let [pi     (or (:preset st) (mod (quot beats 32) (count presets)))
@@ -162,7 +176,8 @@
         prm    ((:frame preset) a)
         {:keys [tr tg tb]} st]
     (build-mesh! st f preset prm t)
-    (warp! r g b tr tg tb (:mu st) (:mv st) w h GX GY (:decay prm 0.97))
+    (warp! r g b tr tg tb (:mu st) (:mv st) w h GX GY (:decay prm 0.97)
+           (:mx st) (:my st) (:dx st) (:dy st))
     (copy! tr r) (copy! tg g) (copy! tb b)
     (polyline! f (wave-points (:wave prm) f wave (:amp prm 1.0) t)
                (hue (:hue prm 0.0) (* 1.5 (:bright prm 0.6) (+ 0.6 (* 0.4 vol) (* 0.8 beat-env))))

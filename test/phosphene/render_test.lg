@@ -10,7 +10,7 @@
 (def ^:private NEAR 8)
 (def ^:private MAX-FAR 0.005)
 
-(defn- ref-path [fx] (str "test/fixtures/render-" fx ".ppm"))
+(defn- ref-path [name] (str "test/fixtures/render-" name ".ppm"))
 
 (defn- sh! [& args]
   (let [res (apply os/sh args)]
@@ -19,10 +19,11 @@
 
 ;; A subprocess, since main.lg runs on load. PHOSPHENE_SRC points it at
 ;; another source tree, so the render is of the code under test.
-(defn- dump [fx out]
+(defn- dump [fx preset out]
   (let [src (or (not-empty (os/getenv "PHOSPHENE_SRC")) "src")]
-    (sh! "lg" "-source-paths" src (str src "/phosphene/main.lg")
-         (fx/kicks-wav) "--dump" "3.0" out "--size" "80x24" "--fx" fx)))
+    (apply sh! "lg" "-source-paths" src (str src "/phosphene/main.lg")
+           (fx/kicks-wav) "--dump" "3.0" out "--size" "80x24" "--fx" fx
+           (when preset ["--preset" (str preset)]))))
 
 (defn- ppm
   "[width height values] of an ASCII (P3) PPM."
@@ -31,13 +32,17 @@
     [(parse-long w) (parse-long h) (mapv parse-long vs)]))
 
 (deftest frames-match-references
-  (doseq [fx ["plasma" "milk" "superscope"]]
-    (testing fx
-      (let [out (fx/path (str fx ".ppm"))]
-        (dump fx out)
+  ;; superscope's knot preset zooms, so it renders its trails through
+  ;; milk/warp!, which the default preset never calls.
+  (doseq [[fx preset name] [["plasma"] ["milk"] ["superscope"]
+                            ["superscope" 1 "superscope-knot"]]
+          :let [name (or name fx)]]
+    (testing name
+      (let [out (fx/path (str name ".ppm"))]
+        (dump fx preset out)
         (if (= "1" (os/getenv "PHOSPHENE_UPDATE_REF"))
-          (do (sh! "cp" out (ref-path fx)) (println "wrote" (ref-path fx)))
-          (let [[w1 h1 v1] (ppm (ref-path fx)) [w2 h2 v2] (ppm out)
+          (do (sh! "cp" out (ref-path name)) (println "wrote" (ref-path name)))
+          (let [[w1 h1 v1] (ppm (ref-path name)) [w2 h2 v2] (ppm out)
                 far (count (filter #(> % NEAR) (map #(abs (- %1 %2)) v1 v2)))]
             (is (= [w1 h1 (count v1)] [w2 h2 (count v2)]) "same size")
             (is (<= (/ (double far) (max 1 (count v1))) MAX-FAR)
