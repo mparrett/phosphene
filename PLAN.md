@@ -194,3 +194,10 @@ Each loop iteration appends one line: date, what landed, what's next.
   Natively at 160×48 cells, best of five on a heavily loaded machine:
   plasma 77 → 19.5 ms/frame, milk 109 → 24, superscope unchanged; frames
   identical. Next: the WASM spike on current main.
+- 2026-12-15 — WASM spike rebuilt on current main, branch `spike/wasm-2`
+  (results in its `spikes/wasm/README.md`). `lg compile -w` with TinyGo now
+  builds and runs in the browser with no source workarounds, 2.9 MB.
+  Canvas at 80×48 px, rough (machine heavily loaded): lowered 12–20 fps
+  against the VM's 2–8, so the browser build should be the lowered one.
+  The output stage (`rgba!` + `surface/present`) is a third of the frame.
+  Next: trim that, then the AudioWorklet input bridge.
