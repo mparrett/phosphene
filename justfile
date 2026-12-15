@@ -7,8 +7,9 @@ update-refs:
     PHOSPHENE_UPDATE_REF=1 lg -source-paths src:test test/run.lg
 
 # A native binary at out/phosphene through `lg compile`, which needs Go and an
-# lg with the subcommand (let-go main until v1.14.0; 1.13.0 has none). Every
-# namespace is passed so the render kernels lower too, not just the entry.
+# lg with the subcommand and -whole-program (let-go main from 2026-12-07 until
+# v1.14.0; 1.13.0 has none). -whole-program lowers every namespace main.lg
+# requires, so the render kernels lower too, not just the entry.
 build lg="lg":
     #!/bin/sh
     set -e
@@ -20,4 +21,4 @@ build lg="lg":
     esac
     mkdir -p out
     cd src
-    "$lg" compile -o ../out/phosphene phosphene/cli.lg $(find phosphene -name '*.lg' ! -name cli.lg | sort)
+    "$lg" compile -whole-program -o ../out/phosphene phosphene/main.lg
