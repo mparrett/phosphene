@@ -108,4 +108,7 @@
              (max 0.35 (- 0.75 (* 0.12 mid-att))))
     (assoc st :clock clock :phase phase :pal pal :pal-i pal-i)))
 
-(def effect {:name "plasma" :init init :draw draw})
+;; Vars, not fn values: a map built while the namespace loads would keep the
+;; bytecode fns, since lg compile installs the native ones afterwards
+;; (nooga/let-go#1183). Calling a var reaches whatever it holds now.
+(def effect {:name "plasma" :init #'init :draw #'draw})
