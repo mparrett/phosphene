@@ -9,6 +9,8 @@
 
 ;; ── Kernels ─────────────────────────────────────────────────────────────
 
+(defn- positive ^double [^double x] (if (> x 0.0) x 0.0))
+
 (defn bright-pass!
   "2×2-averages src into the half-size buffer, keeping only light above
   thresh."
@@ -19,9 +21,9 @@
             (if (< x sw)
               (let [i0 (+ (* 2 x) (* 2 y w)) i1 (inc i0) i2 (+ i0 w) i3 (inc i2)
                     o  (+ x (* y sw))]
-                (aset sr o (max 0.0 (- (* 0.25 (+ (aget r i0) (aget r i1) (aget r i2) (aget r i3))) thresh)))
-                (aset sg o (max 0.0 (- (* 0.25 (+ (aget g i0) (aget g i1) (aget g i2) (aget g i3))) thresh)))
-                (aset sb o (max 0.0 (- (* 0.25 (+ (aget b i0) (aget b i1) (aget b i2) (aget b i3))) thresh)))
+                (aset sr o (positive (- (* 0.25 (+ (aget r i0) (aget r i1) (aget r i2) (aget r i3))) thresh)))
+                (aset sg o (positive (- (* 0.25 (+ (aget g i0) (aget g i1) (aget g i2) (aget g i3))) thresh)))
+                (aset sb o (positive (- (* 0.25 (+ (aget b i0) (aget b i1) (aget b i2) (aget b i3))) thresh)))
                 (recur (inc x)))
               nil))
           (recur (inc y)))
@@ -36,7 +38,8 @@
       (let [base (* l lstep)]
         (loop [k 0]
           (if (< k len)
-            (let [a0 (max 0 (- k 2)) a1 (min (dec len) (+ k 2))
+            (let [a0 (if (< k 2) 0 (- k 2))
+                  a1 (if (< (+ k 2) len) (+ k 2) (dec len))
                   s  (loop [j a0 acc 0.0]
                        (if (<= j a1) (recur (inc j) (+ acc (aget src (+ base (* j step))))) acc))]
               (aset dst (+ base (* k step)) (* 0.2 s))
@@ -59,7 +62,9 @@
         (do (loop [x 0]
               (if (< x w)
                 (let [i  (+ x (* y w))
-                      si (+ (min (dec sw) (quot x 2)) (* (min (dec sh) (quot y 2)) sw))
+                      bx (quot x 2) by (quot y 2)
+                      si (+ (if (< bx sw) bx (dec sw))
+                            (* (if (< by sh) by (dec sh)) sw))
                       cr (+ (aget r i) (* k (aget br si)))
                       cg (+ (aget g i) (* k (aget bg si)))
                       cb (+ (aget b i) (* k (aget bb si)))

@@ -16,7 +16,7 @@
 ;; Inline so the VM pays no call per lookup; the mask also wraps negative
 ;; phases, since bit-and on a two's-complement int stays in range.
 (defmacro ^:private fsin [l ph]
-  `(aget ~l (bit-and (int (* ~ph LUT-K)) 4095)))
+  `(aget ~l (bit-and (int (* ~ph ~LUT-K)) 4095)))
 
 (defn render!
   "Kernel. colu/rowv are the scaled pixel coords, colw/roww the per-column and
