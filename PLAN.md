@@ -176,3 +176,15 @@ Each loop iteration appends one line: date, what landed, what's next.
   nooga/let-go#1128 and #1126); the entry call is a bare `(-main)`, since
   `(apply -main ...)` runs `-main` twice in the binary (#1072). Next: once
   those merge, drop the renames and pass only the entry file (#1130).
+- 2026-12-15 — dropped the lg compile workarounds against let-go main
+  9a1416fc: the entry is `phosphene.main` again, with `director`, `live`
+  and `(apply -main *command-line-args*)`, and `just build` passes only
+  main.lg with `-whole-program`. Its frames match the old binary's and the
+  VM's byte for byte on all four engines, and frame time is unchanged
+  within noise. A Codex experiment (project-docs let-go-lab, 2026-12-15)
+  cut milk from 44 to 24.5 ms/frame by calling `milk/draw` directly
+  instead of the scene map's `:draw`, which suggests a fn stored in a map
+  misses its lowered code; `-whole-program` doesn't change that. Next:
+  reduce it to a let-go repro and file it upstream
+  with phosphene as the reproducer, and take its `post.lg` and `milk.lg`
+  kernel changes.
