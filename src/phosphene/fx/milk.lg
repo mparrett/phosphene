@@ -155,7 +155,7 @@
           (aset mv k (+ half-h (* sy half-h))))))))
 
 ;; Mesh cell and fractional offset depend only on the framebuffer size.
-(defn- mesh-axis [size cells]
+(defn mesh-axis [size cells]
   (let [scale (/ (double cells) size) idx (int-array size) frac (double-array size)]
     (dotimes [i size]
       (let [v (* (+ i 0.5) scale) j (min (dec cells) (int v))]
