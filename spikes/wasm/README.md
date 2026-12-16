@@ -103,7 +103,7 @@ under half a millisecond. Natively the whole output stage is 0.6 ms.
 `rgba!`'s output buffer is now `^bytes`, and the `identity` workaround is gone,
 so the buffer lowers as a typed array. What still boxes: every double-to-int
 conversion (`int`, `long`, `unchecked-int`, `unchecked-long`) lowers to
-`rt.Int(vm.Float(x))` or a var call, so `fb/c8` returns a `vm.Value` despite a
+a native primitive that boxes (`rt.Int(vm.Float(x))`, nooga/let-go#1185), so `fb/c8` returns a `vm.Value` despite a
 `^long` hint, and each byte goes through the generic `rt.CoreAsetf`. That is
 cheap natively and about 40× slower under TinyGo. `math/exp` is a var call too
 (nooga/let-go#562). The fix is upstream: native lowering of `int`/`long` on a
