@@ -84,7 +84,7 @@
 (defn- wave-points
   "Waveform shapes in pixel space, in MilkDrop's spirit."
   [mode {:keys [w h]} wave amp t]
-  (let [cx (/ w 2.0) cy (/ h 2.0) R (/ h 2.0) N 96
+  (let [cx (/ w 2.0) cy (/ h 2.0) R (/ (min w h) 2.0) N 96
         step (quot listen/WAVE N)
         s (fn [i] (aget wave (* (mod i N) step)))]
     (case mode
@@ -133,13 +133,15 @@
 (defn build-mesh!
   "Fills mu/mv with the source pixel coordinate for every mesh vertex."
   [{:keys [mu mv]} {:keys [w h]} preset prm t]
-  (let [half-h (/ h 2.0) cx 0.0 cy 0.0
+  ;; unit is half the shorter side, as in wave-points, so a portrait screen
+  ;; zooms about its centre instead of stretching past its sides.
+  (let [unit (/ (min w h) 2.0) mid-x (/ w 2.0) mid-y (/ h 2.0) cx 0.0 cy 0.0
         vfn (:vertex preset)]
     (dotimes [j (inc GY)]
       (dotimes [i (inc GX)]
         (let [px (* w (/ i (double GX))) py (* h (/ j (double GY)))
-              x  (/ (- px (/ w 2.0)) half-h)
-              y  (/ (- py half-h) half-h)
+              x  (/ (- px mid-x) unit)
+              y  (/ (- py mid-y) unit)
               rad (math/sqrt (+ (* x x) (* y y)))
               p  (if vfn (vfn prm rad (math/atan2 y x)) prm)
               zoom (:zoom p 1.0) rot (:rot p 0.0) warp (:warp p 0.0)
@@ -151,8 +153,8 @@
               sx (+ sx (* warp 0.012 (math/sin (+ (* 1.3 t) (* 3.1 y) (* 1.7 x)))))
               sy (+ sy (* warp 0.012 (math/cos (+ (* 1.1 t) (* 2.7 x) (* -1.9 y)))))
               k  (+ i (* j (inc GX)))]
-          (aset mu k (+ (/ w 2.0) (* sx half-h)))
-          (aset mv k (+ half-h (* sy half-h))))))))
+          (aset mu k (+ mid-x (* sx unit)))
+          (aset mv k (+ mid-y (* sy unit))))))))
 
 ;; Mesh cell and fractional offset depend only on the framebuffer size.
 (defn mesh-axis [size cells]

@@ -58,9 +58,12 @@
         vars (if (= pi (:last-i st)) (:vars st) (:init p {}))
         vars (if (and beat (:beat p)) ((:beat p) vars a) vars)
         vars (if (:frame p) ((:frame p) vars a) vars)
-        s    (merge a vars {:aspect (/ (double w) h)})
+        ;; One unit is half the shorter side, so shapes stay inside a portrait
+        ;; screen as well as a landscape one; x spans ±aspect across the width.
+        unit (/ (min w h) 2.0)
+        s    (merge a vars {:aspect (/ w (* 2.0 unit))})
         n    (:n p 200)
-        half (/ h 2.0) cx (/ w 2.0)
+        cx (/ w 2.0) cy (/ h 2.0)
         pt   (:point p)]
     (trails! st f p t)
     (loop [k 0 prev nil]
@@ -68,7 +71,7 @@
         (let [i (/ (double k) (max 1 (dec n)))
               v (aget wave (min (dec listen/WAVE) (int (* i listen/WAVE))))
               [x y cr cg cb] (pt s i v)
-              px (+ cx (* x half)) py (+ half (* y half))]
+              px (+ cx (* x unit)) py (+ cy (* y unit))]
           (if (= :dots (:mode p))
             (dot! f px py cr cg cb)
             (if prev (let [[qx qy] prev] (line! f qx qy px py cr cg cb)) nil))
