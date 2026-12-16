@@ -30,6 +30,7 @@ with sync_playwright() as p:
             "load_s": round((st.get("bootAt") or 0) / 1000, 1),
             "worker_fps": round(d.get("fps", 0), 1),
             "sim_ms": round(d.get("sim-ms", 0), 1), "out_ms": round(d.get("out-ms", 0), 1),
+            "pack_ms": round(d.get("pack-ms", 0), 2),
             "drawn": st["drawn"], "page_fps": round(page_fps, 1),
             "errors": errors[:3],
         }), flush=True)

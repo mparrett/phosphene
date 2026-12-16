@@ -92,3 +92,19 @@ rough; the VM-to-lowered ratio is the useful part. worker fps:
   machine were 7–11 fps.
 - The output stage (`rgba!` + `surface/present`) is 17–27 ms a frame, a third
   of the lowered frame time: the next target, before the audio bridge.
+
+### The output stage, 2026-12-15
+
+`web.lg` now times packing (`rgba!`) apart from `surface/present` (`pack-ms`).
+In the TinyGo page at 80×48 px: out 23–28 ms a frame, of which pack 22–27 ms,
+so `present` (one copy into a JS `Uint8Array`, transferred to the page) costs
+under half a millisecond. Natively the whole output stage is 0.6 ms.
+
+`rgba!`'s output buffer is now `^bytes`, and the `identity` workaround is gone,
+so the buffer lowers as a typed array. What still boxes: every double-to-int
+conversion (`int`, `long`, `unchecked-int`, `unchecked-long`) lowers to
+`rt.Int(vm.Float(x))` or a var call, so `fb/c8` returns a `vm.Value` despite a
+`^long` hint, and each byte goes through the generic `rt.CoreAsetf`. That is
+cheap natively and about 40× slower under TinyGo. `math/exp` is a var call too
+(nooga/let-go#562). The fix is upstream: native lowering of `int`/`long` on a
+double.

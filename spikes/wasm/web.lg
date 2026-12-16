@@ -47,7 +47,7 @@
 
 (defn- rgba!
   "Packs the float framebuffer into canvas bytes."
-  [^doubles r ^doubles g ^doubles b out]
+  [^doubles r ^doubles g ^doubles b ^bytes out]
   (let [n (alength r)]
     (loop [i 0]
       (if (< i n)
@@ -73,12 +73,10 @@
         shape (assoc (fb/make w h) :cols cols :rows rows)
         d0 (dir/make shape (if fx (dir/scene-index fx nil) (first dir/auto-order)) (nil? fx)
                      (not= "0" (param "post" "1")))
-        ;; identity: lg compile's fallback branch for a typed byte-array local
-        ;; doesn't type-check (let-go, 2026-10-18).
-        buf (identity (byte-array (* 4 w h)))
+        buf (byte-array (* 4 w h))
         ls (listen/make-state)]
     (js/emit :phos-boot {:boot-ms boot-ms :out out :w w :h h :label (dir/label d0)})
-    (loop [k 0 d d0 sim 0 outt 0 t0 (now-ms) last (now-ms)]
+    (loop [k 0 d d0 sim 0 outt 0 pack 0 t0 (now-ms) last (now-ms)]
       (if (< k frames)
         (let [s0 (now-ms)
               t (/ (- s0 t0) 1000.0)
@@ -87,19 +85,23 @@
               d (dir/step d a)
               f (:shown d)
               s1 (now-ms)]
-          (case out
-            "ansi" (print (fb/ansi f cols rows 1))
-            "canvas" (do (rgba! (:r f) (:g f) (:b f) buf) (surface/present buf w h))
-            nil)
-          (let [s2 (now-ms)]
+          ;; pk: the canvas path's packing alone, to split it from present.
+          (let [pk (case out
+                     "ansi" (do (print (fb/ansi f cols rows 1)) 0)
+                     "canvas" (let [p0 (now-ms)]
+                                (rgba! (:r f) (:g f) (:b f) buf)
+                                (let [p1 (now-ms)] (surface/present buf w h) (- p1 p0)))
+                     0)
+                s2 (now-ms)]
             (when (= 0 (mod (inc k) 60))
               (js/emit :phos-progress {:frame (inc k) :label (dir/label d)}))
-            (recur (inc k) d (+ sim (- s1 s0)) (+ outt (- s2 s1)) t0 s0)))
+            (recur (inc k) d (+ sim (- s1 s0)) (+ outt (- s2 s1)) (+ pack pk) t0 s0)))
         (let [total (- (now-ms) t0)]
           (js/emit :phos-done {:frames frames :total-ms total
                                :fps (/ (* 1000.0 frames) (max 1 total))
                                :sim-ms (/ (double sim) frames)
                                :out-ms (/ (double outt) frames)
+                               :pack-ms (/ (double pack) frames)
                                :label (dir/label d) :boot-ms boot-ms})
           (println (format "\ndone: %s %s %dx%d, %d frames, %.1f fps, sim %.1f ms, out %.1f ms, boot %d ms"
                            (dir/label d) out w h frames (/ (* 1000.0 frames) (max 1 total))
