@@ -19,10 +19,10 @@
 
 ;; A subprocess, since main.lg runs on load. PHOSPHENE_SRC points it at
 ;; another source tree, so the render is of the code under test.
-(defn- dump [fx preset out]
+(defn- dump [fx preset size out]
   (let [src (or (not-empty (os/getenv "PHOSPHENE_SRC")) "src")]
     (apply sh! "lg" "-source-paths" src (str src "/phosphene/main.lg")
-           (fx/kicks-wav) "--dump" "3.0" out "--size" "80x24" "--fx" fx
+           (fx/kicks-wav) "--dump" "3.0" out "--size" (or size "80x24") "--fx" fx
            (when preset ["--preset" (str preset)]))))
 
 (defn- ppm
@@ -34,12 +34,15 @@
 (deftest frames-match-references
   ;; superscope's knot preset zooms, so it renders its trails through
   ;; milk/warp!, which the default preset never calls.
-  (doseq [[fx preset name] [["plasma"] ["milk"] ["superscope"]
-                            ["superscope" 1 "superscope-knot"]]
+  ;; The portrait case pins shapes to half the shorter side: scaled by
+  ;; half the height, they overran the sides of a tall screen.
+  (doseq [[fx preset name size] [["plasma"] ["milk"] ["superscope"]
+                                 ["superscope" 1 "superscope-knot"]
+                                 ["superscope" 1 "superscope-knot-portrait" "30x40"]]
           :let [name (or name fx)]]
     (testing name
       (let [out (fx/path (str name ".ppm"))]
-        (dump fx preset out)
+        (dump fx preset size out)
         (if (= "1" (os/getenv "PHOSPHENE_UPDATE_REF"))
           (do (sh! "cp" out (ref-path name)) (println "wrote" (ref-path name)))
           (let [[w1 h1 v1] (ppm (ref-path name)) [w2 h2 v2] (ppm out)
