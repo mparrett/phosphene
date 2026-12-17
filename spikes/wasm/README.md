@@ -108,3 +108,38 @@ a native primitive that boxes (`rt.Int(vm.Float(x))`, nooga/let-go#1185), so `fb
 cheap natively and about 40× slower under TinyGo. `math/exp` is a var call too
 (nooga/let-go#562). The fix is upstream: native lowering of `int`/`long` on a
 double.
+
+## Live input through let-go's audio input, 2026-12-16
+
+`?src=live` reads `audio/listen`/`audio/read!` from the draft
+nooga/let-go#1186 (`feat/audio-input` at fdbf56af) through `live/pull-source`,
+the same pull source `phosphene --listen` uses natively: `poll!` drains
+`read!` each frame and resamples the capture rate (48 kHz in Chromium and on
+this Mac) linearly to 22050 Hz. `?in=pulse` hands `LetGoHost.setAudioInput` a
+100 Hz tone gated on for 80 ms every 600 ms instead of the mic; the page logs
+when each `phos-beat` arrives.
+
+    export LETGO_SRC=<feat/audio-input checkout> LETGO_USE_TINYGO=1 LETGO_TINYGO_OPT=2 PHOS_SKIP=1
+    (cd src && lg compile -whole-program -w ../.out/live -w-audio \
+       -w-shell ../spikes/wasm/shell.html phosphene/web.lg)
+    python3 spikes/wasm/serve.py .out/live <port>
+    uv run --with playwright python spikes/wasm/listen-measure.py http://127.0.0.1:<port> \
+      'in=pulse&w=80&h=48&fx=plasma&frames=300' 'w=80&h=48&fx=superscope&frames=150'
+
+Headless Chromium, load average 200–250 from other work. Pulse to beat is
+from the tone's scheduled start (on the capture context's clock) to the
+page receiving the event:
+
+| build (80×48 unless noted)     | fx         | fps  | pulse → beat, median (min–max) | pulses caught |
+|--------------------------------|------------|-----:|-------------------------------:|--------------:|
+| VM, stock Go, 40×24            | superscope | 16.8 |               74 ms (16–133)   |  9 of 13      |
+| lowered, TinyGo                | plasma     | 39.0 |               84 ms (70–130)   | 10 of 12      |
+| lowered, TinyGo                | superscope | 44.4 |               68 ms (62–112)   |  8 of 10      |
+
+- Samples arrive intact and at rate: 300 frames over 7.5 s put 165–169k
+  samples in the ring, 22050 a second. No false beats.
+- Capture started 2–270 ms after `audio/listen` (Chromium's fake mic).
+- The fake mic's beeps drive beats too (5 in 150 frames).
+- The latency is phosphene's, not the seam's: up to a frame of polling
+  (25 ms at 40 fps), a hop or two of onset detection (17 ms each), and the
+  event's trip to the page. The worklet's 128-frame quantum is 2.7 ms.

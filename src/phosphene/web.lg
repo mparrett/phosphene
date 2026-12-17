@@ -6,10 +6,15 @@
   ?out=ansi    half-block ANSI to the page's terminal (?cols= ?rows= ?scale=)
   ?out=canvas  RGBA through surface/present (?w= ?h=)
   ?out=none    simulation only
-  ?fx=plasma|milk|superscope pins an engine; ?post=0 drops post FX."
+  ?fx=plasma|milk|superscope pins an engine; ?post=0 drops post FX.
+  ?src=live reads let-go's audio input (the mic, or whatever the page hands
+  LetGoHost.setAudioInput) through live/poll! instead of the synth, and
+  emits :phos-beat on each beat. Needs lg -w -w-audio (nooga/let-go#1186)."
   (:require [math] [js] [surface] [os] [string]
+            [audio :as mic]
             [phosphene.audio :as audio]
             [phosphene.listen :as listen]
+            [phosphene.live :as live]
             [phosphene.fb :as fb]
             [phosphene.director :as dir]))
 
@@ -59,8 +64,25 @@
           (recur (inc i)))
         nil))))
 
+(defn- open-live
+  "Starts capture and waits up to 10 s for frames. Returns [src wait-ms]."
+  []
+  (mic/listen)
+  (let [w0 (now-ms)
+        src (live/pull-source mic/read! mic/input-rate mic/input-error mic/unlisten)]
+    (loop [i 0]
+      (cond (mic/listening?) nil
+            (mic/input-error) nil
+            (< i 200) (do (sleep 50) (recur (inc i)))))
+    [src (- (now-ms) w0)]))
+
 (defn -main []
-  (let [out (param "out" "canvas")
+  (let [live? (= "live" (param "src" "synth"))
+        [src wait-ms] (when live? (open-live))
+        _ (when live?
+            (js/emit :phos-listen {:wait-ms wait-ms :rate (mic/input-rate)
+                                   :listening (mic/listening?) :error (mic/input-error)}))
+        out (param "out" "canvas")
         fx (param "fx" nil)
         frames (iparam "frames" 300)
         cols (iparam "cols" 160) rows (iparam "rows" 48) scale (iparam "scale" 2)
@@ -68,7 +90,7 @@
                 [(iparam "w" 160) (iparam "h" 96)]
                 [(max 8 (quot cols scale)) (max 8 (quot (* 2 rows) scale))])
         a0 (now-ms)
-        track (audio/analyze (synth 20.0))
+        track (when-not live? (audio/analyze (synth 20.0)))
         boot-ms (- (now-ms) a0)
         shape (assoc (fb/make w h) :cols cols :rows rows)
         d0 (dir/make shape (if fx (dir/scene-index fx nil) (first dir/auto-order)) (nil? fx)
@@ -81,7 +103,11 @@
         (let [s0 (now-ms)
               t (/ (- s0 t0) 1000.0)
               dt (max 0.001 (/ (- s0 last) 1000.0))
-              a (listen/frame ls track (mod t 19.0) dt)
+              a (if live?
+                  (live/frame ls src t dt)
+                  (listen/frame ls track (mod t 19.0) dt))
+              _ (when (and live? (:beat a))
+                  (js/emit :phos-beat {:frame k :t t :level (:level a)}))
               d (dir/step d a)
               f (:shown d)
               s1 (now-ms)]
@@ -102,7 +128,9 @@
                                :sim-ms (/ (double sim) frames)
                                :out-ms (/ (double outt) frames)
                                :pack-ms (/ (double pack) frames)
-                               :label (dir/label d) :boot-ms boot-ms})
+                               :label (dir/label d) :boot-ms boot-ms
+                               :samples (when live? @(:head src))
+                               :beats (:beats @ls)})
           (println (format "\ndone: %s %s %dx%d, %d frames, %.1f fps, sim %.1f ms, out %.1f ms, boot %d ms"
                            (dir/label d) out w h frames (/ (* 1000.0 frames) (max 1 total))
                            (/ (double sim) frames) (/ (double outt) frames) boot-ms)))))))

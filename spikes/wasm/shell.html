@@ -44,6 +44,41 @@ __LG_HOST_JS_BODY_PLACEHOLDER__
         if (n === 'phos-done') { P.done = d; P.doneAt = performance.now(); }
         show();
       });
+    // ?src=live: the guest emits phos-listen once capture delivers, then
+    // phos-beat per beat. ?in=pulse feeds a 100 Hz tone gated on for 80 ms
+    // every 600 ms instead of the mic, scheduled on the capture context's
+    // clock, so pulse-to-beat latency can be read off P.pulses and P.beats.
+    P.beats = []; P.pulses = []; P.listen = null;
+    window.addEventListener('phos-listen', (e) => {
+      P.listen = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail;
+      P.listenAt = performance.now();
+    });
+    window.addEventListener('phos-beat', (e) => {
+      const d = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail;
+      P.beats.push({ at: performance.now(), frame: d.frame });
+    });
+    if (q.get('in') === 'pulse') {
+      window.LetGoHost.setAudioInput((ctx) => {
+        const osc = ctx.createOscillator(); osc.frequency.value = 100;
+        const g = ctx.createGain(); g.gain.value = 0;
+        osc.connect(g); osc.start();
+        const schedule = () => {
+          if (ctx.state !== 'running') return setTimeout(schedule, 20);
+          // currentTime is the block being rendered now, which is when the
+          // capture node sees it; getOutputTimestamp tracks a device output
+          // this context doesn't have, and read ~600 ms off in headless runs.
+          const performanceTime = performance.now(), contextTime = ctx.currentTime;
+          const start = contextTime + 1.0;
+          for (let k = 0; k < 200; k++) {
+            const t = start + 0.6 * k;
+            g.gain.setValueAtTime(0.8, t); g.gain.setValueAtTime(0, t + 0.08);
+            P.pulses.push(performanceTime + (t - contextTime) * 1000);
+          }
+        };
+        schedule();
+        return g;
+      });
+    }
     const mark = () => { const t = performance.now(); P.drawn++; P.firstDraw ??= t; P.lastDraw = t; };
 
     window.LetGoHost.onReady((mode) => {
