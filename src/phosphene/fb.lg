@@ -48,7 +48,7 @@
 (defn c8
   "Soft-clips HDR values instead of hard-clamping, so stacked additive light
   saturates toward white rather than flattening."
-  [^double v]
+  ^long [^double v]
   (if (<= v 0.0) 0
       (if (> v 0.8)
         (int (* 255.0 (- 1.0 (* 0.2 (math/exp (* -5.0 (- v 0.8)))))))
