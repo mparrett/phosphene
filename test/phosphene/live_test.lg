@@ -195,3 +195,49 @@
               fs (stream-frames src c st (tone (* 2 audio/SR) 80.0 0.3))]
           (is (< 0.9 (:gate @(:st src))) "open again")
           (is (not-any? :beat fs)))))))
+
+(defn- fake-input
+  "A read! for pull-source that hands out a tone at rate in chunks of the
+  sizes in chunks (cycled), as a capture callback would, until total frames."
+  [rate hz total chunks]
+  (let [pos (atom 0) k (atom 0)]
+    (fn [^doubles buf]
+      (let [want (nth chunks (mod @k (count chunks)))
+            n (min want (alength buf) (- total @pos))]
+        (swap! k inc)
+        (dotimes [i n]
+          (aset buf i (* 0.5 (math/sin (/ (* 2 math/PI hz (+ @pos i)) rate)))))
+        (swap! pos + n)
+        n))))
+
+(deftest pull-source-resamples-to-sr
+  (doseq [rate [48000 24000 22050]]
+    (testing (str rate " Hz")
+      (let [read! (fake-input rate 440.0 rate [960 1 1601 0 333])
+            src (live/pull-source read! (constantly rate) (constantly nil) (fn []))]
+        ;; Each poll! drains whatever one read! returns, and one more on a full one.
+        (dotimes [_ 400] (live/poll! src))
+        (let [h @(:head src)]
+          (is (<= (dec audio/SR) h (inc audio/SR)) "one second in, one second out")
+          (is (every? #(< (abs (- (aget (:ring src) %)
+                                  (* 0.5 (math/sin (/ (* 2 math/PI 440.0 %) audio/SR)))))
+                          0.01)
+                      (range (min h audio/SR)))
+              "each output sample on the tone, across block edges"))))))
+
+(deftest pull-source-drains-a-backlog
+  (let [rate 48000
+        read! (fake-input rate 100.0 (* 3 rate) [100000])
+        src (live/pull-source read! (constantly rate) (constantly nil) (fn []))]
+    (live/poll! src)
+    (is (<= (dec (* 3 audio/SR)) @(:head src)) "a full read! is followed by another")))
+
+(deftest pull-source-waits-for-a-rate-and-reports-errors
+  (let [err (atom nil)
+        src (live/pull-source (fake-input 48000 100.0 48000 [1000]) (constantly 0)
+                              #(deref err) (fn []))]
+    (live/poll! src)
+    (is (zero? @(:head src)) "nothing read before the rate is known")
+    (reset! err "denied")
+    (is (:stalled (live/poll! src)))
+    (is @(:closed src))))

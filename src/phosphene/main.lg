@@ -15,6 +15,7 @@
   (println "usage: phosphene <audio-file> [--fx NAME [--preset N]] [--fps N] [--scale N] [--mute] [--no-post]")
   (println "       phosphene <http(s) URL> [--fx NAME [--preset N]] [--fps N] [--scale N] [--mute] [--no-post]")
   (println "       phosphene --mic [DEVICE] [--fx NAME [--preset N]] [--fps N] [--scale N] [--no-post]")
+  (println "       phosphene --listen [...]   the system input through let-go's audio input (lg -tags audio_oto)")
   (println "       phosphene --pcm PORT [...]   s16le mono 22050 Hz from a TCP server on localhost")
   (println "       phosphene <audio-file> --dump SECONDS OUT.ppm [--size WxH] [--warm S] [--fx NAME]")
   (println "       phosphene <audio-file> --frames START SECONDS OUT-DIR [--size WxH] [--warm S]")
@@ -34,6 +35,7 @@
         "--mic"    (if (and (seq more) (not (string/starts-with? (first more) "--")))
                      (recur (rest more) (assoc opts :mic (first more)))
                      (recur more (assoc opts :mic "default")))
+        "--listen" (recur more (assoc opts :listen true))
         "--pcm"    (recur (rest more) (assoc opts :pcm (parse-int (first more))))
         "--no-post" (recur more (assoc opts :no-post true))
         "--fps"    (recur (rest more) (assoc opts :fps (parse-int (first more))))
@@ -173,17 +175,33 @@
         (when mic (println "devices: ffmpeg -f avfoundation -list_devices true -i ''"))
         (os/exit 1)))))
 
+(defn- open-listen
+  "For --listen: the live source, once the microphone delivers."
+  []
+  (let [src (try (live/start-listen)
+                 (catch e
+                   (println (str "\ncouldn't listen: " (ex-message e)))
+                   (os/exit 1)))]
+    (when-let [err (live/await-listen src)]
+      (live/disconnect! src)
+      (println (str "\ncouldn't listen: " err))
+      (os/exit 1))
+    [src nil]))
+
 (defn- open-source
-  "For a URL, --mic or --pcm: the live source and the ffmpeg pid to stop on exit."
-  [{:keys [url mic pcm mute]}]
-  (if url (open-url url mute) (open-socket mic pcm)))
+  "For a URL, --mic, --listen or --pcm: the live source and the ffmpeg pid to
+  stop on exit."
+  [{:keys [url mic pcm mute listen]}]
+  (cond url (open-url url mute)
+        listen (open-listen)
+        :else (open-socket mic pcm)))
 
 (defn- live [{:keys [file fps scale mute] :as opts}]
   (let [size (term/size)]
     (when-not size (println "not a terminal; try --dump or --bench") (os/exit 1))
     (term/write (cond file "decoding…"
                       (:url opts) "connecting…"
-                      (:mic opts) "listening… (allow microphone access if macOS asks)"
+                      (or (:mic opts) (:listen opts)) "listening… (allow microphone access if macOS asks)"
                       :else "listening…"))
     (term/flush)
     (let [track  (when file (audio/load file))
@@ -263,12 +281,12 @@
 
 (defn -main [& args]
   (let [opts (parse-args args)]
-    (case (count (keep opts [:file :url :mic :pcm]))
+    (case (count (keep opts [:file :url :mic :listen :pcm]))
       0 (usage)
       1 nil
-      (do (println "pick one input: a file, a URL, --mic or --pcm") (os/exit 2)))
+      (do (println "pick one input: a file, a URL, --mic, --listen or --pcm") (os/exit 2)))
     (when (and (not (:file opts)) (some opts [:dump :bench :frames]))
-      (println "--dump, --bench and --frames need an audio file, not a URL, --mic or --pcm")
+      (println "--dump, --bench and --frames need an audio file, not a URL, --mic, --listen or --pcm")
       (os/exit 2))
     (if (and (:file opts) (or (:dump opts) (:bench opts) (:frames opts)))
       (headless opts)
